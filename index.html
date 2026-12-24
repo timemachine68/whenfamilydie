@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สิทธิถึงครอบครัว</title>
+<meta name="description" content="เช็กเงินที่ครอบครัวขอรับได้เมื่อคนในครอบครัวเสียชีวิต">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0;background:#FBEFF3}
+a{color:#A33E68}a:hover{color:#43253F}
+button,input{font:inherit}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #A33E68;outline-offset:3px}
+summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+@media print{.noprint{display:none !important}body{background:#FFFFFF}}
+</style>
+<style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript>กรุณาเปิดการใช้งาน JavaScript เพื่อใช้เว็บนี้</noscript>
+<script>
+
+class DCLogic{setState(u){Object.assign(this.state,typeof u==='function'?u(this.state):u);draw()}}
+
+
+const PAL = { on: ['#43253F', '#FFFFFF', '#43253F'], off: ['#FFF3F6', '#43253F', '#FFF3F6'] };
+const TINT = ['#F6BFCF', '#E294AF', '#FFE4EC', '#D3A6C6'];
+// สร้าง PDF ขนาด A4: วาดข้อความลง canvas (ภาษาไทยไม่เพี้ยน) แล้วใส่เป็นภาพในไฟล์ PDF
+async function makePdf(text) {
+  const W = 1240, H = 1754, M = 100;
+  const FONT = (px, b) => (b ? '700 ' : '400 ') + px + 'px Anuphan, "Noto Sans Thai", sans-serif';
+  try { await Promise.all([document.fonts.load(FONT(26), 'ก'), document.fonts.load(FONT(26, true), 'ก')]); } catch (e) {}
+  const clean = text.replace(/\u2060/g, '');
+  const seg = window.Intl && Intl.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
+  const split = (t) => seg ? Array.from(seg.segment(t), (x) => x.segment) : (t.match(/ |[^ \u0E00-\u0E7F]+|[\u0E00-\u0E7F][\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*/g) || []);
+  const HEAD = /^(เงินที่ขอรับได้|ส่วนแบ่งโดยประมาณ|กำหนดยื่น|เอกสารที่ต้องเตรียม)/;
+  const probe = document.createElement('canvas').getContext('2d');
+  const layout = (px) => clean.split('\n').reduce((out, raw, n) => {
+    const box = raw.startsWith('[ ] '), bold = n === 0 || HEAD.test(raw), size = n === 0 ? Math.round(px * 1.35) : px;
+    const indent = box ? px * 1.6 : 0, max = W - M * 2 - indent;
+    probe.font = FONT(size, bold);
+    let line = '', first = true;
+    const push = () => { out.push({ t: line, size, bold, indent, box: box && first }); first = false; line = ''; };
+    split(box ? raw.slice(4) : raw).forEach((w) => { if (line && probe.measureText(line + w).width > max) { push(); line = w.trimStart(); } else line += w; });
+    push();
+    return out;
+  }, []);
+  const tall = (rows) => rows.reduce((a, r) => a + r.size * 1.55, 0);
+  let px = 28, rows = layout(px);
+  while (px > 22 && tall(rows) > H - M * 2) rows = layout(--px);
+  const pages = [];
+  let c, x, y = H;
+  rows.forEach((r) => {
+    const h = r.size * 1.55;
+    if (y + h > H - M) {
+      c = document.createElement('canvas'); c.width = W; c.height = H; pages.push(c);
+      x = c.getContext('2d'); x.fillStyle = '#FFFFFF'; x.fillRect(0, 0, W, H); x.textBaseline = 'middle'; y = M;
+    }
+    x.fillStyle = '#2B1629'; x.strokeStyle = '#2B1629'; x.lineWidth = 2; x.font = FONT(r.size, r.bold);
+    if (r.box) x.strokeRect(M + 4, y + h / 2 - px * 0.4, px * 0.8, px * 0.8);
+    x.fillText(r.t, M + r.indent, y + h / 2);
+    y += h;
+  });
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const put = (d) => { const b = typeof d === 'string' ? enc.encode(d) : d; parts.push(b); len += b.length; };
+  const obj = (id, body, stream) => { offs[id] = len; put(id + ' 0 obj\n' + body + '\n'); if (stream) { put('stream\n'); put(stream); put('\nendstream\n'); } put('endobj\n'); };
+  put('%PDF-1.4\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Count ' + pages.length + ' /Kids [' + pages.map((p, i) => (3 + i * 3) + ' 0 R').join(' ') + '] >>');
+  pages.forEach((p, i) => {
+    const id = 3 + i * 3, jpg = Uint8Array.from(atob(p.toDataURL('image/jpeg', 0.92).split(',')[1]), (ch) => ch.charCodeAt(0));
+    const draw = 'q 595 0 0 842 0 0 cm /I Do Q';
+    obj(id, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /I ' + (id + 2) + ' 0 R >> >> /Contents ' + (id + 1) + ' 0 R >>');
+    obj(id + 1, '<< /Length ' + draw.length + ' >>', draw);
+    obj(id + 2, '<< /Type /XObject /Subtype /Image /Width ' + W + ' /Height ' + H + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpg.length + ' >>', jpg);
+  });
+  const xref = len, count = 3 + pages.length * 3;
+  put('xref\n0 ' + count + '\n0000000000 65535 f \n');
+  for (let i = 1; i < count; i++) put(String(offs[i]).padStart(10, '0') + ' 00000 n \n');
+  put('trailer\n<< /Size ' + count + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+  return new Blob(parts, { type: 'application/pdf' });
+}
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { g: 'sso', sub: { sso: 'a', emp: 'a' }, cpk: false, done: {}, gpf: '', spouse: false, kids: '', parents: '', work: '', paid: '', dd: '', mm: '', yy: '', showSum: false, copied: '', v: { months: '', wage: '', salary: '', years: '', pension: '', living: '' } };
+  }
+  look(on) { const p = on ? PAL.on : PAL.off; return { on, bg: p[0], fg: p[1], line: p[2] }; }
+  renderVals() {
+    const s = this.state, g = s.g, sub = s.sub[g];
+    const n = (k) => Math.max(0, Number(s.v[k]) || 0);
+    const baht = (x) => Math.round(x).toLocaleString('en-US');
+    const names = { sso: 'ประกันสังคม', gov: 'ข้าราชการครู', emp: 'ครูอัตราจ้าง พนักงานราชการ ครูเอกชน', pen: 'ข้าราชการบำนาญ' };
+    const subNames = { sso: { a: 'ม.33', d: 'ม.39', b: 'ม.40 ทางเลือก 1–2', c: 'ม.40 ทางเลือก 3' }, emp: { a: 'อัตราจ้าง / พนักงานราชการ', p: 'ครูเอกชน' } }[g] || {};
+    const SSO = 'สำนักงานประกันสังคมที่สะดวก', OFFICE = 'หน่วยงานต้นสังกัด', PENOFF = 'หน่วยงานที่เบิกบำนาญ';
+    const share = 'ลูก 2 ส่วน (3 คนขึ้นไปได้ 3 ส่วน) คู่⁠สมรส 1 ส่วน พ่อแม่ 1 ส่วน';
+    const single = 'ผู้ที่ระบุชื่อไว้ ถ้าไม่ได้ระบุ ให้คู่⁠สมรส ลูก พ่อแม่ ตามลำดับ';
+    const items = [];
+    const add = (name, value, how, who, where) => items.push({ name, value, amount: value === null ? 'ต้องขอยอด' : value === 0 ? 'ยังไม่เข้าเกณฑ์' : baht(value) + ' บาท', how, who, where });
+    let keys = [], deadline = '';
+    const is39 = g === 'sso' && sub === 'd';
+    const isSso33 = is39 || (g === 'sso' && sub === 'a') || (g === 'emp' && sub === 'a');
+    const is40 = g === 'sso' && !isSso33;
+    const askWork = isSso33, atWork = askWork && s.work === 'yes';
+    const askPaid = (isSso33 && !atWork) || is40;
+    const unsure = (askWork && s.work === 'unsure') || (askPaid && s.paid === 'unsure');
+    const paidOk = s.paid === 'yes';
+    const cap = s.yy && Number(s.yy) < 2569 ? 15000 : 17500;
+    if (isSso33) {
+      keys = is39 ? (atWork ? [] : ['months']) : atWork ? ['wage'] : ['months', 'wage'];
+      const m = n('months'), w = is39 ? 4800 : Math.min(n('wage'), cap), base = is39 ? 'ฐาน 4,800 บาท' : 'ค่าจ้างเฉลี่ย';
+      const moved = is39 ? ' ถ้าเพิ่งย้ายจาก ม.33 ยอดอาจต่างไป ให้ถาม 1506' : '';
+      if (atWork) {
+add('ค่าทำศพ', 50000, 'จ่ายจากกองทุนเงินทดแทน แทนค่าทำศพของประกันสังคม', 'ผู้จัดการศพ', SSO + ' หรือแจ้งนายจ้าง');
+        const mon = Math.min(n('wage') * 0.7, 14000);
+        add('ค่าทดแทนรายเดือน', null, '70% ของค่าจ้างรายเดือน ไม่เกินเดือนละ 14,000 บาท จ่ายนาน 10 ปี' + (g === 'emp' ? ' ให้ยืนยันกับต้นสังกัดว่าอยู่ในกองทุนนี้' : ''), 'พ่อแม่ คู่⁠สมรส ลูกอายุต่ำกว่า 18 ปี ลูกที่ยังเรียนไม่เกินปริญญาตรี หรือลูกที่ทุพพลภาพ ได้คนละเท่ากัน', SSO + ' หรือแจ้งนายจ้าง');
+        if (mon) items[items.length - 1].amount = 'เดือนละ ' + baht(mon) + ' บาท';
+      } else {
+        const why = (ok) => !paidOk ? 'ต้องส่งสมทบอย่างน้อย 1 เดือน ภายใน 6 เดือนก่อนเสีย\u2060ชีวิต' : ok;
+        add('ค่าทำศพ', unsure ? null : paidOk ? 50000 : 0, why('ส่งสมทบครบตามเงื่อนไข'), 'ผู้จัดการศพ', SSO);
+        add('เงินสงเคราะห์กรณีตาย', unsure ? null : !paidOk ? 0 : m >= 120 ? w * 6 : m >= 36 ? w * 2 : 0, why(m >= 120 ? 'ส่งครบ 120 เดือน ได้' + base + ' × 6 เดือน' + moved : m >= 36 ? 'ส่ง 36–119 เดือน ได้' + base + ' × 2 เดือน' + moved : 'ต้องส่งสมทบอย่างน้อย 36 เดือน'), 'ผู้ที่ระบุชื่อไว้ ถ้าไม่ได้ระบุ คู่\u2060สมรส พ่อแม่ และลูก ได้คนละเท่ากัน', SSO);
+      }
+      add('บำเหน็จชราภาพ', null, 'ขึ้นกับยอดเงินออมชราภาพ และการรับบำนาญก่อนเสีย\u2060ชีวิต', share + ' ผู้ที่ระบุชื่อไว้ 1 ส่วน', SSO);
+      deadline = 'ยื่นประกันสังคมภายใน 2 ปี นับจากวันที่เสีย\u2060ชีวิต' + (atWork ? ' ส่วนกองทุนเงินทดแทน ผู้มีสิทธิต้องยื่นภายใน 180 วัน' : askWork && s.work === 'unsure' ? ' ถ้าเสีย⁠ชีวิตจากการทำงาน ต้องยื่นกองทุนเงินทดแทนภายใน 180 วัน' : '');
+    } else if (g === 'sso') {
+      keys = sub === 'b' ? ['months'] : [];
+      const m = n('months');
+      add('ค่าทำศพ', unsure ? null : paidOk ? (sub === 'c' ? 50000 : 25000) : 0, 'ต้องส่งสมทบ 6 ใน 12 เดือนก่อนเสีย\u2060ชีวิต ถ้าเป็นอุบัติเหตุ 1 ใน 6 เดือน', 'ผู้จัดการศพ', SSO);
+      if (sub === 'b') add('เงินสงเคราะห์เพิ่ม', unsure ? null : paidOk && m >= 60 ? 8000 : 0, 'ต้องส่งสมทบครบ 60 เดือน', 'ถามสำนักงานประกันสังคม', SSO);
+      deadline = 'ยื่นประกันสังคมภายใน 2 ปี นับจากวันที่เสีย\u2060ชีวิต';
+    } else if (g === 'emp') {
+      add('เงินทุนเลี้ยงชีพ ประเภท 1', null, 'เงินที่ครูสะสมเดือนละ 3% พร้อมดอกผล', 'ทายาทของครู', 'กองทุนสงเคราะห์ หรือศึกษาธิการจังหวัด');
+      add('เงินทุนเลี้ยงชีพ ประเภท 2', null, 'เงินที่โรงเรียนสมทบ 3% และรัฐสมทบ 6% มีเงื่อนไขเรื่องอายุงาน', 'ทายาทของครู', 'กองทุนสงเคราะห์ หรือศึกษาธิการจังหวัด');
+      add('ค่าทดแทนจากกองทุนสงเคราะห์', null, 'เฉพาะกรณีเสีย⁠ชีวิตจากการทำหน้าที่ให้โรงเรียน', 'คู่⁠สมรสและผู้มีสิทธิตามกฎหมาย', 'กองทุนสงเคราะห์ หรือศึกษาธิการจังหวัด');
+      deadline = 'แจ้งโรงเรียนและกองทุนสงเคราะห์โดยเร็ว เพื่อถามกำหนดยื่นและแบบคำขอของทายาท';
+    } else if (g === 'gov') {
+      keys = ['salary', 'years'];
+      add('เงินช่วยพิเศษ', n('salary') * 3, 'เงินเดือนเดือนสุดท้าย × 3', single, OFFICE);
+      add('บำเหน็จตกทอด', n('salary') * n('years'), 'เงินเดือนเดือนสุดท้าย × จำนวนปีที่รับราชการ', share, OFFICE);
+      const gpf = Math.max(0, Number(s.gpf) || 0);
+      add('เงิน กบข.', gpf || null, 'เฉพาะสมาชิก ได้เงินสะสม เงินสมทบ และผลประโยชน์', 'ทายาทตามกฎหมายมรดก', OFFICE);
+      Object.assign(items[items.length - 1], { isGpf: true, gpf: s.gpf, setGpf: (e) => this.setState({ gpf: e.target.value }) });
+    } else {
+      keys = ['pension', 'living'];
+      add('เงินช่วยพิเศษ', n('pension') * 3, 'บำนาญรายเดือน × 3', single, PENOFF);
+      add('บำเหน็จตกทอด', Math.max(0, n('pension') * 30 - n('living')), 'บำนาญรายเดือน × 30 หักบำเหน็จดำรงชีพที่รับไปแล้ว', share, PENOFF);
+    }
+    const teacher = g === 'gov' || g === 'pen';
+    if (teacher) {
+      deadline = 'ยื่นขอเงินช่วยพิเศษภายใน 1 ปี นับจากวันที่เสีย⁠ชีวิต ส่วนบำเหน็จตกทอดและ ช.พ.ค. ให้แจ้งหน่วยงานโดยเร็ว';
+      if (s.cpk) add('ช.พ.ค.', 900000, 'ยอดอย่างน้อยตามประกาศ สกสค. ปี 2568 รวมค่าจัดการศพ 200,000 บาท อาจถูกหักหนี้ ถ้าค้างชำระจนถูกถอนชื่อ จะไม่ได้รับ', 'ครอบครัวตามระเบียบ ช.พ.ค.', 'สำนักงาน สกสค. จังหวัด');
+    }
+    const HINT = { months: 'เช่น 60', wage: 'เช่น 15000', salary: 'เช่น 30000', years: 'เช่น 15', pension: 'เช่น 20000', living: 'ไม่เคยรับ ใส่ 0' };
+    const labels = { months: is39 ? 'ส่งเงินสมทบรวม ม.33 และ ม.39 (เดือน)' : 'ส่งเงินสมทบมาแล้ว (เดือน)', wage: atWork ? 'ค่าจ้างรายเดือน (บาท)' : 'ค่าจ้างที่ใช้ส่งสมทบ เฉลี่ย 3 เดือน (ไม่เกิน ' + baht(cap) + ' บาท)', salary: 'เงินเดือนเดือนสุดท้าย (บาท)', years: 'อายุราชการ (ปี)', pension: 'บำนาญรายเดือน รวม ช.ค.บ. (บาท)', living: 'บำเหน็จดำรงชีพที่รับไปแล้ว (บาท)' };
+    const BASE = ['ใบมรณบัตรของผู้เสีย⁠ชีวิต', 'บัตรประชาชนและทะเบียนบ้านของผู้ยื่น', 'ทะเบียนสมรส (คู่⁠สมรสยื่น) หรือสูติบัตร (ลูกยื่น)', 'หน้าสมุดบัญชีธนาคารของผู้รับเงิน'];
+    const will = 'หนังสือระบุผู้รับเงินที่ผู้เสีย⁠ชีวิตทำไว้ (ถ้ามี)', dead = 'บัตรประชาชน และทะเบียนบ้านที่ประทับตรา “ตาย” ของผู้เสีย⁠ชีวิต';
+    const proof = 'หลักฐานจากวัดหรือมัสยิดว่าเป็นผู้จัดการศพ (ผู้ขอค่าทำศพ)', folks = 'ทะเบียนสมรสของพ่อแม่ผู้เสีย⁠ชีวิต (ถ้ามี)';
+    const pension = ['แบบ 5309 ขอบำเหน็จตกทอด ทายาททุกคนลงชื่อ', 'แบบคำขอเงินช่วยพิเศษ (ขอที่หน่วยงาน)', dead, folks, will];
+    const cpkDoc = s.cpk ? ['ช.พ.ค. เตรียมสำเนาอย่างละ 2 ชุด ยื่นที่ สกสค. จังหวัด'] : [];
+    const MORE = {
+      sso: [is40 ? 'แบบคำขอ สปส. 2-01/ม.40' : 'แบบคำขอ สปส. 2-01', proof].concat(is40 ? [] : [folks], atWork ? ['แบบคำขอกองทุนเงินทดแทน (ขอที่ประกันสังคม)'] : [], [will]),
+      gov: pension.concat(['แบบขอรับเงิน กบข. กรณีสมาชิกเสีย⁠ชีวิต (ถ้าเป็นสมาชิก)'], cpkDoc),
+      pen: pension.concat(cpkDoc),
+      emp: ['คำร้องของทายาท (ขอที่โรงเรียนหรือศึกษาธิการจังหวัด)', 'บัญชีรายชื่อและคำยินยอมของทายาท', 'ทะเบียนสมรส หรือหนังสือรับรองความเป็นโสดของผู้เสีย⁠ชีวิต'],
+    };
+    const docs = BASE.concat(MORE[g === 'emp' && sub === 'a' ? 'sso' : g]);
+    const noSum = items.every((x) => x.value === null);
+// split per person
+    const SHORT = { months: 'จำนวนเดือนที่ส่งสมทบ', wage: 'ค่าจ้าง', salary: 'เงินเดือนเดือนสุดท้าย', years: 'อายุราชการ', pension: 'บำนาญรายเดือน', living: 'บำเหน็จดำรงชีพ (ไม่เคยรับ ใส่ 0)' };
+    const sp = s.spouse ? 1 : 0;
+    const kids = Math.min(20, Math.max(0, Math.floor(Number(s.kids) || 0)));
+    const par = Math.min(2, Math.max(0, Math.floor(Number(s.parents) || 0)));
+    const missing = keys.filter((k) => String(s.v[k]).trim() === '').map((k) => SHORT[k]);
+    if (askWork && !s.work) missing.push('เสีย⁠ชีวิตจากการทำงานไหม');
+    if (askPaid && !s.paid) missing.push('การส่งเงินช่วงสุดท้าย');
+    const ready = !missing.length && !(g === 'emp' && sub === 'p');
+    const amounts = {};
+    const give = (who, x) => { amounts[who] = (amounts[who] || 0) + x; };
+    const parts = []; // [key, count, total share]
+    const equal = (v) => { const c = sp + kids + par; return c ? [sp && ['sp', 1, v / c], kids && ['kid', kids, v * kids / c], par && ['par', par, v * par / c]] : []; };
+    const inherit = (v) => { const a = kids ? (kids >= 3 ? 3 : 2) : 0, b = sp, c = par ? 1 : 0, t = a + b + c; return t ? [a && ['kid', kids, v * a / t], b && ['sp', 1, v * b / t], c && ['par', par, v * c / t]] : []; };
+    const inOrder = (v) => sp ? [['sp', 1, v]] : kids ? [['kid', kids, v]] : par ? [['par', par, v]] : [];
+    const cpkRule = (v) => {
+      const out = [];
+      const pool = (t) => { const c = kids + par; out.push(['kid', kids, t * kids / c]); if (par) out.push(['par', par, t * par / c]); };
+      if (sp && kids) { const k = kids > 2 ? 2 : 1; out.push(['sp', 1, v / (k + 1)]); pool(v * k / (k + 1)); }
+      else if (sp && par) out.push(['sp', 1, v * 3 / 4], ['par', par, v / 4]);
+      else if (sp) out.push(['sp', 1, v]);
+      else if (kids && par) out.push(['kid', kids, v * 4 / 5], ['par', par, v / 5]);
+      else if (kids) out.push(['kid', kids, v]);
+      else if (par) out.push(['par', par, v]);
+      return out;
+    };
+    const WORD = { sp: 'คู่⁠สมรส', kid: 'ลูก', par: 'พ่อแม่' };
+    let funeral = 0, unsplit = false;
+    items.forEach((x) => {
+      let list = null, v = x.value;
+      if (x.name === 'ค่าทำศพ') { funeral += v || 0; return; }
+      if (v === null || v === 0) return;
+      if (x.name === 'เงินสงเคราะห์กรณีตาย') list = equal(v);
+      else if (x.name === 'เงินช่วยพิเศษ') list = inOrder(v);
+      else if (x.name === 'บำเหน็จตกทอด') list = inherit(v);
+      else if (x.name === 'ช.พ.ค.') { funeral += 200000; list = cpkRule(v - 200000); }
+      else { unsplit = true; return; }
+      const got = list.filter(Boolean);
+      got.forEach((p) => give(p[0], p[2]));
+      if (ready && got.length) x.split = got.map((p) => WORD[p[0]] + (p[1] > 1 ? ' คนละ ' : ' ') + baht(p[2] / p[1])).join(' · ') + ' บาท';
+    });
+    const count = { sp, kid: kids, par };
+    const people = ['sp', 'kid', 'par'].filter((k) => amounts[k]).map((k) => ({ name: WORD[k] + (count[k] > 1 ? ' ' + count[k] + ' คน คนละ' : ''), amount: baht(amounts[k] / count[k]) + ' บาท' }));
+    if (funeral) people.push({ name: 'ผู้จัดการศพ', amount: baht(funeral) + ' บาท' });
+    const notes = [];
+    if (!(sp + kids + par)) notes.push('กรอกจำนวนคนในครอบครัวด้านบน เพื่อดูส่วนแบ่ง');
+    if (g === 'gov' || g === 'pen') {
+      if (kids && s.cpk) notes.push('ช.พ.ค. ให้ลูกที่ยังไม่บรรลุนิติภาวะ หรือยังเรียนอยู่และอายุไม่เกิน 25 ปี ได้ 2 เท่าของคนอื่น ยอดจริงจึงอาจต่างจากนี้');
+      if (!sp && (kids > 1 || par > 1)) notes.push('เงินช่วยพิเศษ ถ้ามีหลายคนลำดับเดียวกัน ให้ตกลงมอบคนหนึ่งเป็นผู้รับ');
+    }
+    if (isSso33) notes.push('ยังไม่รวมบำเหน็จชราภาพ แบ่งเป็น ลูก 2 ส่วน (3 คนขึ้นไปได้ 3 ส่วน) คู่⁠สมรส 1 ส่วน พ่อแม่ 1 ส่วน');
+    if (g === 'gov' && Number(s.gpf) > 0) notes.push('เงิน กบข. รวมในยอดรวมแล้ว แต่ยังไม่แบ่งให้ใน “ใครได้เท่าไร” เพราะแบ่งตามกฎหมายมรดก ให้ถามหน่วยงาน');
+    // due dates
+    const th = (d) => d.toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const plus = (y) => { const a = s.yy - 543, m = Number(s.mm), d = Number(s.dd); const t = new Date(Date.UTC(a + y, m - 1, d)); if (t.getUTCMonth() !== m - 1) t.setUTCDate(0); return t; };
+    const nowY = new Date().getFullYear() + 543;
+    const picked = s.dd && s.mm && s.yy;
+    const dt = picked ? new Date(Date.UTC(s.yy - 543, s.mm - 1, s.dd)) : null;
+    const dateErr = !picked ? '' : dt.getUTCDate() !== Number(s.dd) ? 'ไม่มีวันที่นี้ในปฏิทิน โปรดเลือกใหม่' : dt.getTime() > Date.now() + 86400000 ? 'วันที่เลือกยังมาไม่ถึง โปรดเลือกใหม่' : '';
+    const okDate = picked && !dateErr;
+    const due = (what, end) => ({ what, date: th(end) + (Date.now() > end.getTime() + 86400000 ? ' (เลยกำหนดแล้ว ให้รีบถามหน่วยงาน)' : '') });
+    const dues = !okDate ? [] : (g === 'gov' || g === 'pen') ? [due('เงินช่วยพิเศษ ยื่นภายใน', plus(1))] : (isSso33 || g === 'sso') ? [
+      ...(askWork && (atWork || s.work === 'unsure') ? [due(atWork ? 'กองทุนเงินทดแทน ยื่นภายใน' : 'กองทุนเงินทดแทน (ถ้าตายจากการทำงาน) ยื่นภายใน', new Date(dt.getTime() + 180 * 86400000))] : []),
+      due(atWork ? 'บำเหน็จชราภาพ ยื่นภายใน' : 'ประกันสังคม ยื่นภายใน', plus(2))] : [];
+    const CPK = [['ฐานเศรษฐกิจ: เงิน ช.พ.ค. และการแบ่งส่วน', 'https://www.thansettakij.com/general-news/631266'], ['ม.นเรศวร: เอกสารขอรับเงิน ช.พ.ค.', 'https://www.finance.nu.ac.th/Official/upload/ChoPorKorSp.pdf']];
+    const F5309 = ['กรมส่งเสริมการเกษตร: เอกสารขอบำเหน็จตกทอด แบบ 5309', 'https://personnel.doae.go.th/wp-content/uploads/2025/09/70-1.pdf'];
+    const SRC = {
+      sso: [['กฎหมายประกันสังคม มาตรา 73 เงินกรณีเสีย⁠ชีวิต', 'https://www.drthawip.com/laborlaw/039'], ['ไทยรัฐ: เลขาธิการ สปส. อธิบายเงินกรณีเสีย⁠ชีวิต', 'https://www.thairath.co.th/news/society/2941664'], ['Thai PBS: เพดานค่าจ้าง 17,500 บาท เริ่มปี 2569', 'https://www.thaipbs.or.th/news/content/359071'], ['Thai PBS Policy Watch: เทียบ ม.33 ม.39 ม.40', 'https://policywatch.thaipbs.or.th/article/life-65'], ['ข่าวสด: ม.39 ฐาน 4,800 บาท', 'https://www.khaosod.co.th/pr-news/news_805914'], ['Hfocus: สัดส่วนบำเหน็จชราภาพ', 'https://www.hfocus.org/content/2026/08/39121'], ['Thailand Plus: เอกสารและกำหนดยื่น 2 ปี', 'https://www.thailandplus.tv/archives/843576'], ['กองทุนเงินทดแทน สปส.: เสีย⁠ชีวิตจากการทำงาน', 'https://wcfp.sso.go.th/web-portal/Information/detail/33'], ['สยามรัฐ: กองทุนเงินทดแทน ยื่นภายใน 180 วัน', 'https://siamrath.co.th/press-release/131058']],
+      gov: [['ฐานเศรษฐกิจ: ผู้รับเงินช่วยพิเศษ 3 เท่า', 'https://www.thansettakij.com/economy/638969'], ['กรมควบคุมโรค: สิทธิเมื่อข้าราชการเสีย⁠ชีวิต', 'https://person.ddc.moph.go.th/eval/index57_eval.html'], F5309].concat(CPK),
+      pen: [['ม.ราชภัฏนครราชสีมา: สิทธิเมื่อผู้รับบำนาญเสีย⁠ชีวิต', 'https://vpress.nrru.ac.th/personnel/files/knowledge/retire.pdf'], F5309].concat(CPK),
+      emp: [['กระทรวงศึกษาธิการ: พ.ร.บ.โรงเรียนเอกชน แก้ไข พ.ศ. 2554 (ไฟล์ PDF)', 'https://ops.moe.go.th/wp-content/uploads/2017/09/09-%E0%B8%9E%E0%B8%A3%E0%B8%B0%E0%B8%A3%E0%B8%B2%E0%B8%8A%E0%B8%9A%E0%B8%B1%E0%B8%8D%E0%B8%8D%E0%B8%B1%E0%B8%95%E0%B8%B4%E0%B9%82%E0%B8%A3%E0%B8%87%E0%B9%80%E0%B8%A3%E0%B8%B5%E0%B8%A2%E0%B8%99%E0%B9%80%E0%B8%AD%E0%B8%81%E0%B8%8A%E0%B8%99-%E0%B8%89%E0%B8%9A%E0%B8%B1%E0%B8%9A%E0%B8%97%E0%B8%B5%E0%B9%88-2-%E0%B8%9E.%E0%B8%A8.-2554-1.pdf'], ['ศึกษาธิการจังหวัด: คู่มือขอเงินทุนเลี้ยงชีพ (ไฟล์ PDF)', 'https://stipeo.go.th/wp-content/uploads/2024/OIT67/O10/%E0%B8%84%E0%B8%B9%E0%B9%88%E0%B8%A1%E0%B8%B7%E0%B8%AD%E0%B9%81%E0%B8%99%E0%B8%A7%E0%B8%97%E0%B8%B2%E0%B8%82%E0%B8%AD%E0%B9%80%E0%B8%87%E0%B8%B4%E0%B8%99%E0%B8%97%E0%B8%B8%E0%B8%99%E0%B9%80%E0%B8%A5%E0%B8%B5%E0%B9%89%E0%B8%A2%E0%B8%87%E0%B8%8A%E0%B8%B5%E0%B8%9E%20%E0%B8%A3%E0%B8%A3.%E0%B9%80%E0%B8%AD%E0%B8%81%E0%B8%8A%E0%B8%99.pdf?_t=1719540703']],
+    };
+    const sources = SRC[g === 'emp' && sub === 'a' ? 'sso' : g].map((r) => ({ name: r[0], url: r[1] }));
+    items.forEach((x) => { x.hasSplit = !!x.split; if (!ready && x.name !== 'ช.พ.ค.') x.amount = x.value === null ? 'ต้องขอยอด' : 'รอข้อมูล'; });
+    if (!ready) items.forEach((x) => { x.value = x.value === null ? null : 0; });
+    const opt = (label, list) => [{ v: '', t: label }].concat(list.map((x) => ({ v: x[0], t: x[1] })));
+    const choice = (key, list) => list.map((x) => ({ name: x[1], ...this.look(s[key] === x[0]), pick: () => this.setState({ [key]: x[0] }) }));
+    if (unsure && ready) { items.forEach((x) => { if (x.value === null && x.name !== 'บำเหน็จชราภาพ') x.amount = 'ต้องตรวจก่อน'; }); notes.push('มีข้อที่ตอบว่าไม่แน่ใจ โทรถาม 1506 ก่อน'); }
+    const occ = names[g] + (subNames[sub] ? ' (' + subNames[sub] + ')' : '');
+    const lines = ['สรุปสิทธิเมื่อคนในครอบครัวเสีย\u2060ชีวิต', occ];
+    lines.push('', 'เงินที่ขอรับได้');
+    items.forEach((x, i) => lines.push((i + 1) + '. ' + x.name + ': ' + x.amount + ' (ยื่นที่ ' + x.where + ')'));
+    if (people.length && items.some((x) => x.value)) { lines.push('', 'ส่วนแบ่งโดยประมาณ (ไม่ได้ทำหนังสือระบุผู้รับ)'); people.forEach((p) => lines.push('- ' + p.name + ' ' + p.amount)); }
+    notes.forEach((t) => lines.push('* ' + t));
+    lines.push('', 'กำหนดยื่น'); dues.forEach((d) => lines.push(d.what + ' ' + d.date)); lines.push(deadline);
+    lines.push('', 'เอกสารที่ต้องเตรียม'); docs.forEach((d) => lines.push('[ ] ' + d));
+    lines.push('', 'ตัวเลขเป็นการประมาณ ควรยืนยันกับหน่วยงานก่อน');
+    const sumText = lines.join('\n');
+    const extra = {
+      noSrc: g === 'emp' && sub === 'p',
+      ready: ready || (g === 'emp' && sub === 'p'), notReady: !ready && !(g === 'emp' && sub === 'p'),
+      need: 'ยังขาด: ' + missing.join(' · '),
+      hasSplit: ready && items.some((x) => x.value), people, notes, dues, sources,
+      spouse: s.spouse, setSpouse: () => this.setState({ spouse: !s.spouse }),
+      kids: s.kids, setKids: (e) => this.setState({ kids: e.target.value }),
+      parents: s.parents, setParents: (e) => this.setState({ parents: e.target.value }),
+      dd: s.dd, mm: s.mm, yy: s.yy, dateErr,
+      setD: (e) => this.setState({ dd: e.target.value }), setM: (e) => this.setState({ mm: e.target.value }), setY: (e) => this.setState({ yy: e.target.value }),
+      days: opt('วัน', Array.from({ length: 31 }, (_, i) => [String(i + 1), String(i + 1)])),
+      months: opt('เดือน', ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'].map((x, i) => [String(i + 1), x])),
+      years: opt('พ.ศ.', Array.from({ length: 6 }, (_, i) => [String(nowY - i), String(nowY - i)])),
+      askWork, askPaid,
+      workOpts: choice('work', [['yes', 'ใช่'], ['no', 'ไม่ใช่'], ['unsure', 'ไม่แน่ใจ']]),
+      paidOpts: choice('paid', [['yes', 'ส่งครบ'], ['no', 'ไม่ครบ'], ['unsure', 'ไม่แน่ใจ']]),
+      paidQ: is40 ? 'ก่อนเดือนที่เสีย⁠ชีวิต ส่งครบ 6 ใน 12 เดือนไหม (ถ้าเป็นอุบัติเหตุ 1 ใน 6 เดือน)' : 'ช่วง 6 เดือนก่อนเสีย⁠ชีวิต ส่งเงินสมทบอย่างน้อย 1 เดือนไหม',
+      showSum: ready || (g === 'emp' && sub === 'p') ? s.showSum : false, canSum: ready || (g === 'emp' && sub === 'p'),
+      sumLabel: s.showSum ? 'ปิดสรุป' : 'ดูสรุป ไว้บันทึกเป็น PDF หรือส่งให้ญาติ',
+      toggleSum: () => this.setState({ showSum: !s.showSum, copied: '' }),
+      sumText, copied: s.copied,
+      copy: () => { const no = () => this.setState({ copied: 'คัดลอกอัตโนมัติไม่ได้ ให้กดค้างที่ข้อความแล้วเลือกคัดลอก' }); try { navigator.clipboard.writeText(sumText).then(() => this.setState({ copied: 'คัดลอกแล้ว' }), no); } catch (e) { no(); } },
+      savePdf: () => {
+        const fail = () => this.setState({ copied: 'บันทึก PDF ไม่ได้ ให้เปิดเว็บนี้ใน Chrome หรือ Safari แล้วลองใหม่' });
+        this.setState({ copied: 'กำลังสร้าง PDF…' });
+        makePdf(sumText).then((blob) => {
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'สรุปสิทธิทายาท.pdf';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          this.setState({ copied: 'สร้าง PDF แล้ว ดูได้ในโฟลเดอร์ดาวน์โหลด' });
+        }).catch(fail);
+      },
+    };
+    return {
+      isSso: g === "sso",
+      groups: Object.keys(names).map((k) => ({ name: names[k], ...this.look(k === g), pick: () => this.setState({ g: k }) })),
+      subs: Object.keys(subNames).map((k) => ({ name: subNames[k], ...this.look(k === sub), pick: () => this.setState({ sub: { ...s.sub, [g]: k } }) })),
+      hasSubs: Object.keys(subNames).length > 0,
+      fields: keys.map((k) => ({ label: labels[k], hint: HINT[k], value: s.v[k], set: (e) => this.setState({ v: { ...s.v, [k]: e.target.value } }) })),
+      askCpk: teacher, cpk: s.cpk, setCpk: () => this.setState({ cpk: !s.cpk }),
+      items: items.map((x, i) => ({ ...x, no: i + 1, tint: TINT[i % 4] })),
+      bars: items.map((x, i) => ({ no: i + 1, grow: x.value, bg: TINT[i % 4] })).filter((b) => b.grow > 0),
+      total: noSum ? 'ต้องขอยอด' : baht(items.reduce((a, x) => a + (x.value || 0), 0)), unit: noSum ? '' : 'บาท',
+      hasMore: items.some((x) => x.value === null),
+      docs: docs.map((d) => ({ name: d, on: !!s.done[d], toggle: () => this.setState({ done: { ...s.done, [d]: !s.done[d] } }) })),
+      deadline, groupName: names[g], ...extra,
+    };
+  }
+}
+
+const TREE=["root", {}, [["div", {"style": "font-family: Anuphan, sans-serif; background: #FBEFF3; color: #FFFFFF; font-size: 17px; line-height: 1.65"}, [["div", {"class": "noprint", "style": "background: #43253F"}, [["div", {"style": "max-width: 1120px; margin: 0 auto; padding: 22px 22px 0; box-sizing: border-box"}, [["div", {"style": "font-weight: 600; font-size: 17px; color: #FADFE7"}, ["สิทธิถึงครอบครัว"]], ["div", {"style": "display: flex; flex-wrap: wrap; align-items: center; gap: 12px 48px; margin-top: 34px"}, [["div", {"style": "flex: 1 1 320px; min-width: 0"}, [["h1", {"style": "margin: 0; font-size: 42px; line-height: 1.28; font-weight: 700; color: #FFE4EC; text-wrap: balance"}, ["อย่าให้สิทธิของคนที่รักสูญเปล่า"]], ["p", {"style": "margin: 14px 0 0; font-size: 18px; color: #F3DDE5; text-wrap: balance"}, ["เช็กเงินที่ครอบครัวขอรับได้", ["br", {}, []], "แยกตามอาชีพของผู้เสีย⁠ชีวิต"]]]], ["svg", {"viewBox": "0 0 390 280", "aria-hidden": "true", "style": "flex: 1 1 320px; min-width: 0; width: 100%; max-width: 540px"}, [["circle", {"cx": "195", "cy": "122", "r": "104", "fill": "#5D3857"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "189", "ry": "45", "fill": "#51304C"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "70", "ry": "8.0", "fill": "none", "stroke": "#C78BA8", "stroke-width": "1.50", "opacity": "0.95"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "87", "ry": "13.2", "fill": "none", "stroke": "#C78BA8", "stroke-width": "1.37", "opacity": "0.85"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "104", "ry": "18.4", "fill": "none", "stroke": "#C78BA8", "stroke-width": "1.24", "opacity": "0.75"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "121", "ry": "23.6", "fill": "none", "stroke": "#C78BA8", "stroke-width": "1.11", "opacity": "0.65"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "138", "ry": "28.8", "fill": "none", "stroke": "#C78BA8", "stroke-width": "0.98", "opacity": "0.55"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "155", "ry": "34.0", "fill": "none", "stroke": "#C78BA8", "stroke-width": "0.85", "opacity": "0.45"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "172", "ry": "39.2", "fill": "none", "stroke": "#C78BA8", "stroke-width": "0.72", "opacity": "0.35"}, []], ["ellipse", {"cx": "195", "cy": "222", "rx": "189", "ry": "44.4", "fill": "none", "stroke": "#C78BA8", "stroke-width": "0.59", "opacity": "0.25"}, []], ["g", {"transform": "translate(195 214) rotate(-78)"}, [["path", {"d": "M0 0C-30 -42.0 -30 -93.0 0 -150C30 -93.0 30 -42.0 0 0Z", "fill": "#B4587F"}, []], ["path", {"d": "M0 0C-6.0 -42.0 -6.0 -93.0 0 -150M0 0C6.0 -42.0 6.0 -93.0 0 -150M0 0C-12.0 -42.0 -12.0 -93.0 0 -150M0 0C12.0 -42.0 12.0 -93.0 0 -150M0 0C-18.0 -42.0 -18.0 -93.0 0 -150M0 0C18.0 -42.0 18.0 -93.0 0 -150M0 0C-24.0 -42.0 -24.0 -93.0 0 -150M0 0C24.0 -42.0 24.0 -93.0 0 -150", "fill": "none", "stroke": "#CB7C9B", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(78)"}, [["path", {"d": "M0 0C-30 -42.0 -30 -93.0 0 -150C30 -93.0 30 -42.0 0 0Z", "fill": "#B4587F"}, []], ["path", {"d": "M0 0C-6.0 -42.0 -6.0 -93.0 0 -150M0 0C6.0 -42.0 6.0 -93.0 0 -150M0 0C-12.0 -42.0 -12.0 -93.0 0 -150M0 0C12.0 -42.0 12.0 -93.0 0 -150M0 0C-18.0 -42.0 -18.0 -93.0 0 -150M0 0C18.0 -42.0 18.0 -93.0 0 -150M0 0C-24.0 -42.0 -24.0 -93.0 0 -150M0 0C24.0 -42.0 24.0 -93.0 0 -150", "fill": "none", "stroke": "#CB7C9B", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(-58)"}, [["path", {"d": "M0 0C-34 -42.6 -34 -94.2 0 -152C34 -94.2 34 -42.6 0 0Z", "fill": "#CC7597"}, []], ["path", {"d": "M0 0C-6.8 -42.6 -6.8 -94.2 0 -152M0 0C6.8 -42.6 6.8 -94.2 0 -152M0 0C-13.6 -42.6 -13.6 -94.2 0 -152M0 0C13.6 -42.6 13.6 -94.2 0 -152M0 0C-20.4 -42.6 -20.4 -94.2 0 -152M0 0C20.4 -42.6 20.4 -94.2 0 -152M0 0C-27.2 -42.6 -27.2 -94.2 0 -152M0 0C27.2 -42.6 27.2 -94.2 0 -152", "fill": "none", "stroke": "#DE97B1", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(58)"}, [["path", {"d": "M0 0C-34 -42.6 -34 -94.2 0 -152C34 -94.2 34 -42.6 0 0Z", "fill": "#CC7597"}, []], ["path", {"d": "M0 0C-6.8 -42.6 -6.8 -94.2 0 -152M0 0C6.8 -42.6 6.8 -94.2 0 -152M0 0C-13.6 -42.6 -13.6 -94.2 0 -152M0 0C13.6 -42.6 13.6 -94.2 0 -152M0 0C-20.4 -42.6 -20.4 -94.2 0 -152M0 0C20.4 -42.6 20.4 -94.2 0 -152M0 0C-27.2 -42.6 -27.2 -94.2 0 -152M0 0C27.2 -42.6 27.2 -94.2 0 -152", "fill": "none", "stroke": "#DE97B1", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(-40)"}, [["path", {"d": "M0 0C-36 -44.2 -36 -98.0 0 -158C36 -98.0 36 -44.2 0 0Z", "fill": "#E294AF"}, []], ["path", {"d": "M0 0C-7.2 -44.2 -7.2 -98.0 0 -158M0 0C7.2 -44.2 7.2 -98.0 0 -158M0 0C-14.4 -44.2 -14.4 -98.0 0 -158M0 0C14.4 -44.2 14.4 -98.0 0 -158M0 0C-21.6 -44.2 -21.6 -98.0 0 -158M0 0C21.6 -44.2 21.6 -98.0 0 -158M0 0C-28.8 -44.2 -28.8 -98.0 0 -158M0 0C28.8 -44.2 28.8 -98.0 0 -158", "fill": "none", "stroke": "#F0B4C6", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(40)"}, [["path", {"d": "M0 0C-36 -44.2 -36 -98.0 0 -158C36 -98.0 36 -44.2 0 0Z", "fill": "#E294AF"}, []], ["path", {"d": "M0 0C-7.2 -44.2 -7.2 -98.0 0 -158M0 0C7.2 -44.2 7.2 -98.0 0 -158M0 0C-14.4 -44.2 -14.4 -98.0 0 -158M0 0C14.4 -44.2 14.4 -98.0 0 -158M0 0C-21.6 -44.2 -21.6 -98.0 0 -158M0 0C21.6 -44.2 21.6 -98.0 0 -158M0 0C-28.8 -44.2 -28.8 -98.0 0 -158M0 0C28.8 -44.2 28.8 -98.0 0 -158", "fill": "none", "stroke": "#F0B4C6", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(-22)"}, [["path", {"d": "M0 0C-37 -45.9 -37 -101.7 0 -164C37 -101.7 37 -45.9 0 0Z", "fill": "#F0B1C4"}, []], ["path", {"d": "M0 0C-7.4 -45.9 -7.4 -101.7 0 -164M0 0C7.4 -45.9 7.4 -101.7 0 -164M0 0C-14.8 -45.9 -14.8 -101.7 0 -164M0 0C14.8 -45.9 14.8 -101.7 0 -164M0 0C-22.2 -45.9 -22.2 -101.7 0 -164M0 0C22.2 -45.9 22.2 -101.7 0 -164M0 0C-29.6 -45.9 -29.6 -101.7 0 -164M0 0C29.6 -45.9 29.6 -101.7 0 -164", "fill": "none", "stroke": "#E08FAB", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(22)"}, [["path", {"d": "M0 0C-37 -45.9 -37 -101.7 0 -164C37 -101.7 37 -45.9 0 0Z", "fill": "#F0B1C4"}, []], ["path", {"d": "M0 0C-7.4 -45.9 -7.4 -101.7 0 -164M0 0C7.4 -45.9 7.4 -101.7 0 -164M0 0C-14.8 -45.9 -14.8 -101.7 0 -164M0 0C14.8 -45.9 14.8 -101.7 0 -164M0 0C-22.2 -45.9 -22.2 -101.7 0 -164M0 0C22.2 -45.9 22.2 -101.7 0 -164M0 0C-29.6 -45.9 -29.6 -101.7 0 -164M0 0C29.6 -45.9 29.6 -101.7 0 -164", "fill": "none", "stroke": "#E08FAB", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(0)"}, [["path", {"d": "M0 0C-36 -47.6 -36 -105.4 0 -170C36 -105.4 36 -47.6 0 0Z", "fill": "#FFE9EF"}, []], ["path", {"d": "M0 0C-7.2 -47.6 -7.2 -105.4 0 -170M0 0C7.2 -47.6 7.2 -105.4 0 -170M0 0C-14.4 -47.6 -14.4 -105.4 0 -170M0 0C14.4 -47.6 14.4 -105.4 0 -170M0 0C-21.6 -47.6 -21.6 -105.4 0 -170M0 0C21.6 -47.6 21.6 -105.4 0 -170M0 0C-28.8 -47.6 -28.8 -105.4 0 -170M0 0C28.8 -47.6 28.8 -105.4 0 -170", "fill": "none", "stroke": "#EDB4C5", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(-66)"}, [["path", {"d": "M0 0C-27 -29.1 -27 -64.5 0 -104C27 -64.5 27 -29.1 0 0Z", "fill": "#EDA9BE"}, []], ["path", {"d": "M0 0C-5.4 -29.1 -5.4 -64.5 0 -104M0 0C5.4 -29.1 5.4 -64.5 0 -104M0 0C-10.8 -29.1 -10.8 -64.5 0 -104M0 0C10.8 -29.1 10.8 -64.5 0 -104M0 0C-16.2 -29.1 -16.2 -64.5 0 -104M0 0C16.2 -29.1 16.2 -64.5 0 -104M0 0C-21.6 -29.1 -21.6 -64.5 0 -104M0 0C21.6 -29.1 21.6 -64.5 0 -104", "fill": "none", "stroke": "#F9CDD9", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(66)"}, [["path", {"d": "M0 0C-27 -29.1 -27 -64.5 0 -104C27 -64.5 27 -29.1 0 0Z", "fill": "#EDA9BE"}, []], ["path", {"d": "M0 0C-5.4 -29.1 -5.4 -64.5 0 -104M0 0C5.4 -29.1 5.4 -64.5 0 -104M0 0C-10.8 -29.1 -10.8 -64.5 0 -104M0 0C10.8 -29.1 10.8 -64.5 0 -104M0 0C-16.2 -29.1 -16.2 -64.5 0 -104M0 0C16.2 -29.1 16.2 -64.5 0 -104M0 0C-21.6 -29.1 -21.6 -64.5 0 -104M0 0C21.6 -29.1 21.6 -64.5 0 -104", "fill": "none", "stroke": "#F9CDD9", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(-40)"}, [["path", {"d": "M0 0C-29 -28.0 -29 -62.0 0 -100C29 -62.0 29 -28.0 0 0Z", "fill": "#F8CBD8"}, []], ["path", {"d": "M0 0C-5.8 -28.0 -5.8 -62.0 0 -100M0 0C5.8 -28.0 5.8 -62.0 0 -100M0 0C-11.6 -28.0 -11.6 -62.0 0 -100M0 0C11.6 -28.0 11.6 -62.0 0 -100M0 0C-17.4 -28.0 -17.4 -62.0 0 -100M0 0C17.4 -28.0 17.4 -62.0 0 -100M0 0C-23.2 -28.0 -23.2 -62.0 0 -100M0 0C23.2 -28.0 23.2 -62.0 0 -100", "fill": "none", "stroke": "#E9A3BA", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(40)"}, [["path", {"d": "M0 0C-29 -28.0 -29 -62.0 0 -100C29 -62.0 29 -28.0 0 0Z", "fill": "#F8CBD8"}, []], ["path", {"d": "M0 0C-5.8 -28.0 -5.8 -62.0 0 -100M0 0C5.8 -28.0 5.8 -62.0 0 -100M0 0C-11.6 -28.0 -11.6 -62.0 0 -100M0 0C11.6 -28.0 11.6 -62.0 0 -100M0 0C-17.4 -28.0 -17.4 -62.0 0 -100M0 0C17.4 -28.0 17.4 -62.0 0 -100M0 0C-23.2 -28.0 -23.2 -62.0 0 -100M0 0C23.2 -28.0 23.2 -62.0 0 -100", "fill": "none", "stroke": "#E9A3BA", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(-16)"}, [["path", {"d": "M0 0C-28 -25.8 -28 -57.0 0 -92C28 -57.0 28 -25.8 0 0Z", "fill": "#FFF6F8"}, []], ["path", {"d": "M0 0C-5.6 -25.8 -5.6 -57.0 0 -92M0 0C5.6 -25.8 5.6 -57.0 0 -92M0 0C-11.2 -25.8 -11.2 -57.0 0 -92M0 0C11.2 -25.8 11.2 -57.0 0 -92M0 0C-16.8 -25.8 -16.8 -57.0 0 -92M0 0C16.8 -25.8 16.8 -57.0 0 -92M0 0C-22.4 -25.8 -22.4 -57.0 0 -92M0 0C22.4 -25.8 22.4 -57.0 0 -92", "fill": "none", "stroke": "#F0B9C9", "stroke-width": ".7"}, []]]], ["g", {"transform": "translate(195 214) rotate(16)"}, [["path", {"d": "M0 0C-28 -25.8 -28 -57.0 0 -92C28 -57.0 28 -25.8 0 0Z", "fill": "#FFF6F8"}, []], ["path", {"d": "M0 0C-5.6 -25.8 -5.6 -57.0 0 -92M0 0C5.6 -25.8 5.6 -57.0 0 -92M0 0C-11.2 -25.8 -11.2 -57.0 0 -92M0 0C11.2 -25.8 11.2 -57.0 0 -92M0 0C-16.8 -25.8 -16.8 -57.0 0 -92M0 0C16.8 -25.8 16.8 -57.0 0 -92M0 0C-22.4 -25.8 -22.4 -57.0 0 -92M0 0C22.4 -25.8 22.4 -57.0 0 -92", "fill": "none", "stroke": "#F0B9C9", "stroke-width": ".7"}, []]]]]]]]]]]], ["div", {"class": "noprint", "style": "background: #EDB4C5; color: #43253F"}, [["div", {"style": "max-width: 1120px; margin: 0 auto; padding: 32px 22px 36px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px"}, [["h2", {"style": "margin: 0; font-size: 25px; line-height: 1.35; font-weight: 700"}, ["เลือกอาชีพของผู้เสีย⁠ชีวิต"]], ["div", {"style": "display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px"}, [["sc-for", {"list": "{{groups}}", "as": "g", "hint-placeholder-count": "4"}, [["button", {"type": "button", "onclick": "{{g.pick}}", "aria-pressed": "{{g.on}}", "style": "min-height: 84px; padding: 10px 12px; border-radius: 14px; border: 0; background: {{g.bg}}; color: {{g.fg}}; cursor: pointer; font-weight: 600; font-size: 17px; line-height: 1.4; text-wrap: balance"}, ["{{g.name}}"]]]]]], ["sc-if", {"value": "{{hasSubs}}", "hint-placeholder-val": "{{true}}"}, [["div", {"style": "display: flex; flex-wrap: wrap; gap: 8px"}, [["sc-for", {"list": "{{subs}}", "as": "s", "hint-placeholder-count": "3"}, [["button", {"type": "button", "onclick": "{{s.pick}}", "aria-pressed": "{{s.on}}", "style": "min-height: 44px; padding: 6px 16px; border-radius: 22px; border: 0; background: {{s.bg}}; color: {{s.fg}}; cursor: pointer; font-weight: 500; font-size: 16px"}, ["{{s.name}}"]]]]]]]], ["sc-if", {"value": "{{isSso}}", "hint-placeholder-val": "{{true}}"}, [["a", {"href": "#matra", "style": "align-self: flex-start; display: flex; align-items: center; min-height: 44px; color: #43253F; font-weight: 600; text-underline-offset: 4px"}, ["ไม่แน่ใจว่าเป็นมาตราไหน ดูคำอธิบาย"]]]], ["sc-if", {"value": "{{askWork}}", "hint-placeholder-val": "{{true}}"}, [["div", {"role": "group", "style": "display: flex; flex-direction: column; gap: 8px"}, [["div", {"style": "font-weight: 600"}, ["เสีย⁠ชีวิตจากการทำงาน หรือระหว่างทำงานให้นายจ้างไหม"]], ["div", {"style": "display: flex; flex-wrap: wrap; gap: 8px"}, [["sc-for", {"list": "{{workOpts}}", "as": "o", "hint-placeholder-count": "3"}, [["button", {"type": "button", "onclick": "{{o.pick}}", "aria-pressed": "{{o.on}}", "style": "min-height: 44px; min-width: 88px; padding: 6px 16px; border-radius: 22px; border: 2px solid #43253F; background: {{o.bg}}; color: {{o.fg}}; cursor: pointer; font-weight: 600; font-size: 16px"}, ["{{o.name}}"]]]]]]]]]], ["sc-if", {"value": "{{askPaid}}", "hint-placeholder-val": "{{true}}"}, [["div", {"role": "group", "style": "display: flex; flex-direction: column; gap: 8px"}, [["div", {"style": "font-weight: 600"}, ["{{paidQ}}"]], ["div", {"style": "display: flex; flex-wrap: wrap; gap: 8px"}, [["sc-for", {"list": "{{paidOpts}}", "as": "o", "hint-placeholder-count": "3"}, [["button", {"type": "button", "onclick": "{{o.pick}}", "aria-pressed": "{{o.on}}", "style": "min-height: 44px; min-width: 88px; padding: 6px 16px; border-radius: 22px; border: 2px solid #43253F; background: {{o.bg}}; color: {{o.fg}}; cursor: pointer; font-weight: 600; font-size: 16px"}, ["{{o.name}}"]]]]]]]]]], ["div", {"style": "display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px"}, [["sc-for", {"list": "{{fields}}", "as": "f", "hint-placeholder-count": "2"}, [["label", {"style": "display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; font-weight: 500"}, ["{{f.label}}\n            ", ["input", {"type": "number", "inputmode": "numeric", "min": "0", "placeholder": "{{f.hint}}", "value": "{{f.value}}", "onchange": "{{f.set}}", "style": "width: 100%; box-sizing: border-box; min-height: 58px; padding: 6px 18px; border-radius: 14px; border: 2px solid #43253F; background: #FFFFFF; color: #43253F; font-size: 24px; font-weight: 600"}, []]]]]]]], ["sc-if", {"value": "{{askCpk}}", "hint-placeholder-val": "{{false}}"}, [["label", {"style": "display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600"}, [["input", {"type": "checkbox", "checked": "{{cpk}}", "onchange": "{{setCpk}}", "style": "width: 24px; height: 24px; accent-color: #43253F"}, []], "เป็นสมาชิก ช.พ.ค."]]]], ["h2", {"style": "margin: 14px 0 0; font-size: 25px; line-height: 1.35; font-weight: 700"}, ["ครอบครัวที่ยังมีชีวิตอยู่"]], ["label", {"style": "display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600"}, [["input", {"type": "checkbox", "checked": "{{spouse}}", "onchange": "{{setSpouse}}", "style": "flex: none; width: 24px; height: 24px; accent-color: #43253F"}, []], "มีสามีหรือภรรยาที่จดทะเบียนสมรส"]], ["p", {"style": "margin: -10px 0 0; font-weight: 500"}, ["อยู่ด้วยกันแต่ไม่ได้จดทะเบียน ไม่มีสิทธิในฐานะคู่⁠สมรส"]], ["div", {"style": "display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px"}, [["label", {"style": "display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; font-weight: 500"}, ["ลูก (คน)", ["input", {"type": "number", "inputmode": "numeric", "min": "0", "placeholder": "0", "value": "{{kids}}", "onchange": "{{setKids}}", "style": "width: 100%; box-sizing: border-box; min-height: 58px; padding: 6px 18px; border-radius: 14px; border: 2px solid #43253F; background: #FFFFFF; color: #43253F; font-size: 22px; font-weight: 600"}, []]]], ["label", {"style": "display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; font-weight: 500"}, ["พ่อแม่ (คน)", ["input", {"type": "number", "inputmode": "numeric", "min": "0", "max": "2", "placeholder": "0", "value": "{{parents}}", "onchange": "{{setParents}}", "style": "width: 100%; box-sizing: border-box; min-height: 58px; padding: 6px 18px; border-radius: 14px; border: 2px solid #43253F; background: #FFFFFF; color: #43253F; font-size: 22px; font-weight: 600"}, []]]]]], ["div", {"style": "display: flex; flex-direction: column; gap: 6px; font-weight: 500"}, ["วันที่เสีย⁠ชีวิต (ถ้าทราบ)\n        ", ["div", {"style": "display: grid; grid-template-columns: 0.8fr 1.4fr 1fr; gap: 8px"}, [["select", {"aria-label": "วัน", "value": "{{dd}}", "onchange": "{{setD}}", "style": "min-height: 58px; width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; border-radius: 14px; border: 2px solid #43253F; background: #FFFFFF; color: #43253F; font-size: 18px; font-weight: 600"}, [["sc-for", {"list": "{{days}}", "as": "o"}, [["option", {"value": "{{o.v}}"}, ["{{o.t}}"]]]]]], ["select", {"aria-label": "เดือน", "value": "{{mm}}", "onchange": "{{setM}}", "style": "min-height: 58px; width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; border-radius: 14px; border: 2px solid #43253F; background: #FFFFFF; color: #43253F; font-size: 18px; font-weight: 600"}, [["sc-for", {"list": "{{months}}", "as": "o"}, [["option", {"value": "{{o.v}}"}, ["{{o.t}}"]]]]]], ["select", {"aria-label": "ปี พ.ศ.", "value": "{{yy}}", "onchange": "{{setY}}", "style": "min-height: 58px; width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; border-radius: 14px; border: 2px solid #43253F; background: #FFFFFF; color: #43253F; font-size: 18px; font-weight: 600"}, [["sc-for", {"list": "{{years}}", "as": "o"}, [["option", {"value": "{{o.v}}"}, ["{{o.t}}"]]]]]]]], ["sc-if", {"value": "{{dateErr}}", "hint-placeholder-val": "{{false}}"}, [["div", {"role": "alert", "style": "font-weight: 700"}, ["{{dateErr}}"]]]]]]]]]], ["div", {"class": "noprint", "style": "background: #43253F"}, [["div", {"style": "max-width: 1120px; margin: 0 auto; padding: 40px 22px 48px; box-sizing: border-box"}, [["section", {"aria-live": "polite"}, [["sc-if", {"value": "{{notReady}}", "hint-placeholder-val": "{{true}}"}, [["div", {"style": "font-size: 30px; line-height: 1.4; font-weight: 700; color: #FFE4EC"}, ["กรอกข้อมูลเพื่อดูผล"]], ["p", {"style": "margin: 6px 0 0; color: #F3DDE5"}, ["{{need}}"]]]], ["sc-if", {"value": "{{ready}}", "hint-placeholder-val": "{{false}}"}, [["div", {"style": "font-size: 19px; font-weight: 500; color: #F3DDE5"}, ["รวมทุกคนที่คำนวณได้ประมาณ"]], ["div", {"style": "font-size: clamp(40px, 13vw, 58px); line-height: 1.15; font-weight: 700; color: #FFE4EC; font-variant-numeric: tabular-nums"}, ["{{total}} ", ["span", {"style": "font-size: 24px"}, ["{{unit}}"]]]], ["div", {"aria-hidden": "true", "style": "display: flex; gap: 4px; margin-top: 16px"}, [["sc-for", {"list": "{{bars}}", "as": "b", "hint-placeholder-count": "2"}, [["div", {"style": "flex: {{b.grow}} 1 0; min-width: 24px; height: 30px; border-radius: 8px; background: {{b.bg}}; color: #43253F; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center"}, ["{{b.no}}"]]]]]], ["sc-if", {"value": "{{hasMore}}", "hint-placeholder-val": "{{true}}"}, [["div", {"style": "margin-top: 10px; color: #F3DDE5"}, ["ยังไม่รวมเงินรายเดือน และก้อนที่ต้องขอยอดจากหน่วยงาน"]]]]]], ["div", {"style": "margin-top: 26px; background: #A33E68; color: #FFFFFF; border-radius: 18px; padding: 20px 22px 22px"}, [["h2", {"style": "margin: 0 0 6px; font-size: 24px; font-weight: 700"}, ["ห้ามพลาด"]], ["sc-for", {"list": "{{dues}}", "as": "u", "hint-placeholder-count": "1"}, [["div", {"style": "margin-bottom: 10px"}, [["div", {}, ["{{u.what}}"]], ["div", {"style": "font-size: 24px; line-height: 1.4; font-weight: 700"}, ["{{u.date}}"]]]]]], ["p", {"style": "margin: 0"}, ["{{deadline}}"]]]], ["sc-if", {"value": "{{hasSplit}}", "hint-placeholder-val": "{{false}}"}, [["div", {"style": "margin-top: 26px; background: #FFF3F6; color: #43253F; border-radius: 18px; padding: 20px 22px"}, [["h2", {"style": "margin: 0 0 4px; font-size: 24px; font-weight: 700"}, ["ใครได้เท่าไร"]], ["p", {"style": "margin: 0 0 6px; font-size: 15px"}, ["กรณีไม่ได้ทำหนังสือระบุผู้รับไว้ และลูกทุกคนได้เท่ากัน"]], ["sc-for", {"list": "{{people}}", "as": "p", "hint-placeholder-count": "3"}, [["div", {"style": "display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-top: 1px solid #E3C3CF"}, [["span", {"style": "font-weight: 600"}, ["{{p.name}}"]], ["span", {"style": "white-space: nowrap; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums"}, ["{{p.amount}}"]]]]]], ["sc-for", {"list": "{{notes}}", "as": "t", "hint-placeholder-count": "1"}, [["p", {"style": "margin: 8px 0 0; font-size: 15px"}, ["{{t}}"]]]]]]]], ["div", {"style": "display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; margin-top: 26px"}, [["sc-for", {"list": "{{items}}", "as": "i", "hint-placeholder-count": "3"}, [["div", {"style": "background: #5D3857; border-radius: 18px; overflow: hidden"}, [["div", {"style": "display: flex; align-items: stretch; background: #704667"}, [["div", {"style": "flex: none; width: 64px; background: {{i.tint}}; color: #43253F; font-size: 36px; font-weight: 700; display: flex; align-items: center; justify-content: center"}, ["{{i.no}}"]], ["div", {"style": "padding: 14px 18px; min-width: 0"}, [["div", {"style": "font-size: 18px; line-height: 1.4; font-weight: 500"}, ["{{i.name}}"]], ["div", {"style": "font-size: 28px; line-height: 1.3; font-weight: 700; color: #FFD3DF"}, ["{{i.amount}}"]]]]]], ["div", {"style": "padding: 16px 20px 20px"}, [["div", {}, ["{{i.how}}"]], ["div", {"style": "margin-top: 12px; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 4px 8px"}, [["b", {"style": "font-weight: 600; color: #FFC4D4"}, ["ผู้รับ"]], ["span", {}, ["{{i.who}}"]], ["b", {"style": "font-weight: 600; color: #FFC4D4"}, ["ยื่นที่"]], ["span", {}, ["{{i.where}}"]]]], ["sc-if", {"value": "{{i.isGpf}}", "hint-placeholder-val": "{{false}}"}, [["label", {"style": "display: flex; flex-direction: column; gap: 6px; margin-top: 14px; font-weight: 600"}, ["กรอกยอด กบข. (บาท) ถ้าทราบ", ["input", {"type": "number", "inputmode": "numeric", "min": "0", "placeholder": "เช่น 500000", "value": "{{i.gpf}}", "onchange": "{{i.setGpf}}", "style": "width: 100%; box-sizing: border-box; min-height: 54px; padding: 6px 16px; border-radius: 14px; border: 2px solid #FFD3DF; background: #FFFFFF; color: #43253F; font-size: 22px; font-weight: 600"}, []]]]]], ["sc-if", {"value": "{{i.hasSplit}}", "hint-placeholder-val": "{{false}}"}, [["div", {"style": "margin-top: 12px; padding-top: 10px; border-top: 1px solid #9C7490; font-weight: 600"}, ["{{i.split}}"]]]]]]]]]]]]]]]]]], ["sc-if", {"value": "{{canSum}}", "hint-placeholder-val": "{{false}}"}, [["div", {"style": "background: #EDB4C5; color: #43253F"}, [["div", {"style": "max-width: 720px; margin: 0 auto; padding: 24px 22px; box-sizing: border-box"}, [["button", {"class": "noprint", "type": "button", "onclick": "{{toggleSum}}", "aria-expanded": "{{showSum}}", "style": "width: 100%; min-height: 52px; padding: 8px 20px; border-radius: 26px; border: 2px solid #43253F; font-weight: 700; font-size: 17px; cursor: pointer; background: #43253F; color: #FFFFFF"}, ["{{sumLabel}}"]], ["sc-if", {"value": "{{showSum}}", "hint-placeholder-val": "{{false}}"}, [["div", {"style": "margin-top: 16px; background: #FFFFFF; border-radius: 14px; padding: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.6; user-select: text"}, ["{{sumText}}"]], ["div", {"class": "noprint", "style": "display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px"}, [["button", {"type": "button", "onclick": "{{copy}}", "style": "flex: 1 1 140px; min-height: 52px; padding: 8px 20px; border-radius: 26px; border: 2px solid #43253F; font-weight: 700; font-size: 17px; cursor: pointer; background: #FFFFFF; color: #43253F"}, ["คัดลอกข้อความ"]], ["button", {"type": "button", "onclick": "{{savePdf}}", "style": "flex: 1 1 140px; min-height: 52px; padding: 8px 20px; border-radius: 26px; border: 2px solid #43253F; font-weight: 700; font-size: 17px; cursor: pointer; background: #FFFFFF; color: #43253F"}, ["บันทึกเป็น PDF"]]]], ["div", {"class": "noprint", "role": "status", "style": "margin-top: 8px; font-weight: 600"}, ["{{copied}}"]]]]]]]]]], ["div", {"class": "noprint", "style": "background: #FBEFF3; color: #43253F"}, [["div", {"style": "max-width: 1120px; margin: 0 auto; padding: 40px 22px 44px; box-sizing: border-box; display: flex; flex-direction: column; gap: 38px"}, [["section", {}, [["h2", {"style": "margin: 0 0 8px; font-size: 26px; font-weight: 700"}, ["เอกสารที่ต้องเตรียม"]], ["div", {"style": "display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); column-gap: 36px"}, [["sc-for", {"list": "{{docs}}", "as": "d", "hint-placeholder-count": "6"}, [["label", {"style": "display: flex; align-items: center; gap: 14px; min-height: 56px; border-bottom: 1px solid #E3C3CF"}, [["input", {"type": "checkbox", "checked": "{{d.on}}", "onchange": "{{d.toggle}}", "style": "flex: none; width: 24px; height: 24px; accent-color: #A33E68"}, []], ["span", {}, ["{{d.name}}"]]]]]]]]]], ["sc-if", {"value": "{{isSso}}", "hint-placeholder-val": "{{true}}"}, [["section", {"id": "matra"}, [["h2", {"style": "margin: 0 0 4px; font-size: 26px; line-height: 1.35; font-weight: 700"}, ["ม.33 ม.39 ม.40 ต่างกันอย่างไร"]], ["p", {"style": "margin: 0 0 18px"}, ["ดูจากงานและวิธีส่งเงินช่วงสุดท้ายก่อนเสีย⁠ชีวิต ถ้าไม่แน่ใจ โทรถาม 1506"]], ["div", {"style": "display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px"}, [["details", {"style": "background: #FFFFFF; border-radius: 18px; overflow: hidden; align-self: start"}, [["summary", {"style": "background: #F6BFCF; padding: 14px 20px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px"}, [["div", {}, [["div", {"style": "font-size: 32px; line-height: 1.25; font-weight: 700"}, ["ม.33"]], ["div", {"style": "font-size: 18px; font-weight: 600"}, ["ยังทำงาน มีนายจ้าง"]]]], ["span", {"aria-hidden": "true", "style": "font-weight: 700; font-size: 15px"}, ["กดดู"]]]], ["div", {"style": "padding: 16px 20px 20px"}, [["div", {}, ["ลูกจ้างบริษัท ร้านค้า โรงงาน รวมถึงครูอัตราจ้างและพนักงานราชการ"]], ["div", {"style": "margin-top: 12px; display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px 10px"}, [["b", {"style": "font-weight: 600; color: #A33E68"}, ["จ่าย"]], ["span", {}, ["5% ของค่าจ้าง ไม่เกินเดือนละ 875 บาท นายจ้างช่วยจ่ายด้วย"]], ["b", {"style": "font-weight: 600; color: #A33E68"}, ["คุ้มครอง"]], ["span", {}, ["7 กรณี เจ็บป่วย คลอดบุตร ทุพพลภาพ เสีย⁠ชีวิต สงเคราะห์บุตร ชราภาพ ว่างงาน"]], ["b", {"style": "font-weight: 600; color: #A33E68"}, ["เมื่อเสีย⁠ชีวิต"]], ["span", {}, ["ค่าทำศพ 50,000 บาท เงินสงเคราะห์ และบำเหน็จชราภาพ"]]]]]]]], ["details", {"style": "background: #FFFFFF; border-radius: 18px; overflow: hidden; align-self: start"}, [["summary", {"style": "background: #E294AF; padding: 14px 20px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px"}, [["div", {}, [["div", {"style": "font-size: 32px; line-height: 1.25; font-weight: 700"}, ["ม.39"]], ["div", {"style": "font-size: 18px; font-weight: 600"}, ["ลาออกแล้ว ส่งต่อเอง"]]]], ["span", {"aria-hidden": "true", "style": "font-weight: 700; font-size: 15px"}, ["กดดู"]]]], ["div", {"style": "padding: 16px 20px 20px"}, [["div", {}, ["เคยอยู่ ม.33 อย่างน้อย 12 เดือน และสมัครภายใน 6 เดือนหลังออกจากงาน"]], ["div", {"style": "margin-top: 12px; display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px 10px"}, [["b", {"style": "font-weight: 600; color: #A33E68"}, ["จ่าย"]], ["span", {}, ["เดือนละ 432 บาท จ่ายเอง"]], ["b", {"style": "font-weight: 600; color: #A33E68"}, ["คุ้มครอง"]], ["span", {}, ["6 กรณี เหมือน ม.33 แต่ไม่มีเงินว่างงาน"]], ["b", {"style": "font-weight: 600; color: #A33E68"}, ["เมื่อเสีย⁠ชีวิต"]], ["span", {}, ["ได้ 3 ก้อนเหมือน ม.33 แต่ฐานคำนวณคือ 4,800 บาท เงินสงเคราะห์จึงมักน้อยกว่า"]]]]]]]], ["details", {"style": "background: #FFFFFF; border-radius: 18px; overflow: hidden; align-self: start"}, [["summary", {"style": "background: #D3A6C6; padding: 14px 20px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px"}, [["div", {}, [["div", {"style": "font-size: 32px; line-height: 1.25; font-weight: 700"}, ["ม.40"]], ["div", {"style": "font-size: 18px; font-weight: 600"}, ["อาชีพอิสระ สมัครเอง"]]]], ["span", {"aria-hidden": "true", "style": "font-weight: 700; font-size: 15px"}, ["กดดู"]]]], ["div", {"style": "padding: 16px 20px 20px"}, [["div", {}, ["ค้าขาย รับจ้างทั่วไป เกษตรกร ฟรีแลนซ์ อายุ 15–65 ปี ที่ไม่ได้อยู่ ม.33 หรือ ม.39"]], ["div", {"style": "margin-top: 12px; display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px 10px"}, [["b", {"style": "font-weight: 600; color: #A33E68"}, ["จ่าย"]], ["span", {}, ["เลือกได้ เดือนละ 70, 100 หรือ 300 บาท"]], ["b", {"style": "font-weight: 600; color: #A33E68"}, ["คุ้มครอง"]], ["span", {}, ["3 ถึง 5 กรณี ตามทางเลือกที่จ่าย"]], ["b", {"style": "font-weight: 600; color: #A33E68"}, ["เมื่อเสีย⁠ชีวิต"]], ["span", {}, ["ทางเลือก 1–2 ค่าทำศพ 25,000 บาท ทางเลือก 3 ค่าทำศพ 50,000 บาท ไม่มีเงินสงเคราะห์แบบคิดจากค่าจ้าง"]]]]]]]]]]]]]], ["section", {}, [["h2", {"style": "margin: 0 0 6px; font-size: 26px; font-weight: 700"}, ["ข้อมูลมาจากไหน"]], ["p", {"style": "margin: 0 0 8px"}, ["ตรวจเทียบกับแหล่งด้านล่างเมื่อ 24 ธันวาคม 2569 กฎและแบบฟอร์มอาจเปลี่ยนได้ ควรถามหน่วยงานก่อนยื่น"]], ["sc-if", {"value": "{{noSrc}}", "hint-placeholder-val": "{{false}}"}, [["p", {"style": "margin: 0"}, ["สัดส่วนที่ทายาทแต่ละคนได้ และกำหนดวันยื่นของครูเอกชน ยังไม่พบแหล่งยืนยัน ให้ถามกองทุนสงเคราะห์โดยตรง"]]]], ["sc-for", {"list": "{{sources}}", "as": "r", "hint-placeholder-count": "3"}, [["a", {"href": "{{r.url}}", "target": "_blank", "rel": "noopener noreferrer", "style": "display: flex; align-items: center; min-height: 48px; padding: 4px 0; border-bottom: 1px solid #E3C3CF; text-underline-offset: 4px"}, ["{{r.name}}"]]]]]], ["footer", {"style": "font-size: 15px; color: #654B5E"}, ["ตัวเลขเป็นการประมาณ ผลจริงขึ้นกับการพิจารณาของหน่วยงาน เว็บนี้จัดทำโดยบุคคลทั่วไป ไม่ใช่เว็บของหน่วยงานรัฐ และไม่เก็บข้อมูลที่กรอก สอบถามประกันสังคม โทร 1506"]]]]]]]]]];
+
+const app=new Component(); app.props=app.props||{};
+const SVG='http://www.w3.org/2000/svg';
+const get=(p,sc)=>p.trim().split('.').reduce((o,k)=>o==null?o:o[k],sc);
+function val(str,sc){const m=/^\{\{([^}]*)\}\}$/.exec(str);if(m)return get(m[1],sc);return str.replace(/\{\{([^}]*)\}\}/g,(_,p)=>get(p,sc)??'')}
+function build(n,sc,ns,out,key){
+  if(typeof n==='string'){out.push({t:String(val(n,sc)??''),key});return}
+  const [tag,at,kids]=n;
+  if(tag==='sc-if'){if(val(at.value,sc))kids.forEach((k,i)=>build(k,sc,ns,out,key+'.'+i));return}
+  if(tag==='sc-for'){(val(at.list,sc)||[]).forEach((it,j)=>{const s2=Object.assign({},sc,{[at.as]:it});kids.forEach((k,i)=>build(k,s2,ns,out,key+':'+j+'.'+i))});return}
+  const space=tag==='svg'?SVG:ns, v={key,tag,ns:space,a:{},on:{},p:{},k:[]};
+  for(const [k,raw] of Object.entries(at)){
+    if(k.startsWith('hint-'))continue;
+    const x=val(raw,sc);
+    if(k.startsWith('on'))v.on[k.slice(2)]=x;
+    else if(k==='value'&&(tag==='input'||tag==='select'))v.p.value=x??'';
+    else if(k==='checked')v.p.checked=!!x;
+    else if(x!==undefined&&x!==null)v.a[k]=String(x);
+  }
+  kids.forEach((c,i)=>build(c,sc,space,v.k,key+'.'+i));out.push(v)
+}
+function make(v){if(v.t!==undefined)return document.createTextNode('');return v.ns?document.createElementNS(v.ns,v.tag):document.createElement(v.tag)}
+function patch(parent,list){
+  const keep=new Set(list.map(v=>v.key));
+  [...parent.childNodes].forEach(c=>{if(!keep.has(c._k))parent.removeChild(c)});
+  list.forEach((v,i)=>{
+    let el=parent.childNodes[i];
+    if(!el||el._k!==v.key){
+      let found=null;for(let j=i+1;j<parent.childNodes.length;j++)if(parent.childNodes[j]._k===v.key){found=parent.childNodes[j];break}
+      if(!found){found=make(v);found._k=v.key}
+      parent.insertBefore(found,el||null);el=found}
+    if(v.t!==undefined){if(el.data!==v.t)el.data=v.t;return}
+    for(const k in (el._a||{}))if(!(k in v.a))el.removeAttribute(k);
+    for(const k in v.a)if(el.getAttribute(k)!==v.a[k])el.setAttribute(k,v.a[k]);
+    el._a=v.a; el._on=v.on;
+    for(const e of ['click','change']){
+      const type=e==='change'&&el.localName==='input'&&el.type!=='checkbox'?'input':e;
+      if(v.on[e]&&!(el._h||(el._h={}))[type]){el._h[type]=1;el.addEventListener(type,ev=>el._on[e]&&el._on[e](ev))}
+    }
+    patch(el,v.k);
+    if('value'in v.p&&el.value!==String(v.p.value)&&!(el.type==='number'&&document.activeElement===el))el.value=v.p.value;
+    if('checked'in v.p)el.checked=v.p.checked;
+  });
+  while(parent.childNodes.length>list.length)parent.removeChild(parent.lastChild)
+}
+function draw(){const out=[],sc=app.renderVals();TREE[2].forEach((n,i)=>build(n,sc,null,out,String(i)));patch(document.getElementById('app'),out)}
+draw();
+
+</script>
+</body>
+</html>
