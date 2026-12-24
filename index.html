@@ -18,6 +18,24 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 </head>
 <body>
 <div id="app"></div>
+<div id="visits" hidden style="background:#43253F;color:#FFFFFF;font-family:Anuphan,sans-serif;font-size:15px;line-height:1.5;text-align:center;padding:10px 16px;font-variant-numeric:tabular-nums">ผู้เข้าชมวันนี้ <b id="v-today"></b> · ทั้งหมด <b id="v-total"></b></div>
+<script>
+(async()=>{
+  // นับ 1 ครั้งต่อเครื่องต่อวัน ถ้าต่อฐานข้อมูลไม่ได้ แถบนี้จะไม่ขึ้น
+  try{
+    const day=new Date(Date.now()+7*3600*1000).toISOString().slice(0,10);
+    let seen=null;try{seen=localStorage.getItem('visit-day')}catch(e){}
+    const r=await fetch('/api/visit',{method:seen===day?'GET':'POST'});
+    if(!r.ok)return;
+    const d=await r.json();
+    if(!Number.isFinite(d.today)||!Number.isFinite(d.total))return;
+    try{localStorage.setItem('visit-day',day)}catch(e){}
+    document.getElementById('v-today').textContent=d.today.toLocaleString('en-US');
+    document.getElementById('v-total').textContent=d.total.toLocaleString('en-US');
+    document.getElementById('visits').hidden=false;
+  }catch(e){}
+})();
+</script>
 <noscript>กรุณาเปิดการใช้งาน JavaScript เพื่อใช้เว็บนี้</noscript>
 <script>
 
