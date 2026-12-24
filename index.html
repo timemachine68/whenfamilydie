@@ -18,7 +18,7 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 </head>
 <body>
 <div id="app"></div>
-<div id="visits" hidden style="background:#43253F;color:#FFFFFF;font-family:Anuphan,sans-serif;font-size:15px;line-height:1.5;text-align:center;padding:10px 16px;font-variant-numeric:tabular-nums">ผู้เข้าชมวันนี้ <b id="v-today"></b> · ทั้งหมด <b id="v-total"></b></div>
+<div id="visits" hidden style="background:#43253F;color:#FFFFFF;font-family:Anuphan,sans-serif;font-size:15px;line-height:1.5;text-align:center;padding:10px 16px;font-variant-numeric:tabular-nums">ผู้เข้าชมทั้งหมด <b id="v-total"></b></div>
 <script>
 (async()=>{
   // นับ 1 ครั้งต่อเครื่องต่อวัน ถ้าต่อฐานข้อมูลไม่ได้ แถบนี้จะไม่ขึ้น
@@ -28,9 +28,9 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
     const r=await fetch('/api/visit',{method:seen===day?'GET':'POST'});
     if(!r.ok)return;
     const d=await r.json();
-    if(!Number.isFinite(d.today)||!Number.isFinite(d.total))return;
+    if(!Number.isFinite(d.total))return;
     try{localStorage.setItem('visit-day',day)}catch(e){}
-    document.getElementById('v-today').textContent=d.today.toLocaleString('en-US');
+    if(d.total<100)return; // ซ่อนแถบไว้จนครบ 100 ครั้ง
     document.getElementById('v-total').textContent=d.total.toLocaleString('en-US');
     document.getElementById('visits').hidden=false;
   }catch(e){}
